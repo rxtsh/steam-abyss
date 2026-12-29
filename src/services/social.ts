@@ -1,38 +1,36 @@
-// src/services/social.ts
-import { Friend, PlayerSummary } from '@/types/steam';
+import { PlayerSummary } from '@/types/steam';
 import { getFriendList, getBatchPlayerSummaries } from '@/lib/steam-api';
 
 export interface EnrichedFriend {
   steamid: string;
   personaname: string;
   avatarfull: string;
-  friendSince: number; // Unix timestamp
-  lastLogoff: number | null; // Unix timestamp (null if never logged in via API)
+  friendSince: number;
+  lastLogoff: number | null;
   daysSinceLastOnline: number | null;
   yearsOfFriendship: number;
 }
 
 export interface SocialConstellationResult {
   totalFriends: number;
-  ancientBond: EnrichedFriend | null; // The oldest friendship
-  dormantCount: number; // Friends offline for 2+ years
+  ancientBond: EnrichedFriend | null;
+  dormantCount: number;
   dormantPercentage: number;
   activeCount: number;
   classification: 'Lone Wolf' | 'Social Butterfly' | 'Cult Leader' | 'The Connector';
   classificationDescription: string;
-  topFriends: EnrichedFriend[]; // Top 5 oldest friendships
+  topFriends: EnrichedFriend[];
   status: 'analyzed' | 'private' | 'empty';
 }
 
 const TWO_YEARS_IN_DAYS = 730;
+const SECONDS_PER_YEAR = 365 * 24 * 60 * 60;
 
 export async function analyzeSocialConstellation(
-  steamId: string,
-  accountAgeDays: number
+  steamId: string
 ): Promise<SocialConstellationResult> {
-  // 1. Fetch friend list
   const friends = await getFriendList(steamId);
-  
+
   if (friends.length === 0) {
     return {
       totalFriends: 0,
@@ -41,30 +39,24 @@ export async function analyzeSocialConstellation(
       dormantPercentage: 0,
       activeCount: 0,
       classification: 'Lone Wolf',
-      classificationDescription: 'You walk the Abyss alone. A mysterious path, but a path nonetheless.',
+      classificationDescription:
+        'You walk the Abyss alone. A mysterious path, but a path nonetheless.',
       topFriends: [],
       status: 'empty',
     };
   }
 
-  // 2. Batch-fetch all friend details in optimized chunks
-  const friendSteamIds = friends.map((f) => f.steamid);
-  const friendSummaries = await getBatchPlayerSummaries(friendSteamIds);
-  
-  // Create a map for O(1) lookup: { steamid: PlayerSummary }
+  const friendSummaries = await getBatchPlayerSummaries(friends.map((f) => f.steamid));
   const summaryMap = new Map<string, PlayerSummary>();
-  friendSummaries.forEach((summary) => {
-    summaryMap.set(summary.steamid, summary);
-  });
+  friendSummaries.forEach((summary) => summaryMap.set(summary.steamid, summary));
 
-  // 3. Enrich friends with combined data
+  const nowSeconds = Date.now() / 1000;
   const enrichedFriends: EnrichedFriend[] = friends.map((friend) => {
     const summary = summaryMap.get(friend.steamid);
-    const yearsOfFriendship = (Date.now() / 1000 - friend.friend_since) / (365 * 24 * 60 * 60);
-    
+    const yearsOfFriendship = (nowSeconds - friend.friend_since) / SECONDS_PER_YEAR;
     const lastLogoff = summary?.lastlogoff ?? null;
-    const daysSinceLastOnline = lastLogoff 
-      ? Math.floor((Date.now() / 1000 - lastLogoff) / 86400)
+    const daysSinceLastOnline = lastLogoff
+      ? Math.floor((nowSeconds - lastLogoff) / 86400)
       : null;
 
     return {
@@ -78,36 +70,33 @@ export async function analyzeSocialConstellation(
     };
   });
 
-  // 4. Find the Ancient Bond (oldest friendship)
   const sortedByAge = [...enrichedFriends].sort((a, b) => a.friendSince - b.friendSince);
   const ancientBond = sortedByAge[0];
 
-  // 5. Calculate Dormant Graveyard
-  const dormantFriends = enrichedFriends.filter((f) => {
-    if (f.daysSinceLastOnline === null) return true; // Never logged in via API = dormant
-    return f.daysSinceLastOnline > TWO_YEARS_IN_DAYS;
-  });
-
-  const dormantCount = dormantFriends.length;
+  const dormantCount = enrichedFriends.filter(
+    (f) => f.daysSinceLastOnline === null || f.daysSinceLastOnline > TWO_YEARS_IN_DAYS
+  ).length;
   const dormantPercentage = (dormantCount / enrichedFriends.length) * 100;
   const activeCount = enrichedFriends.length - dormantCount;
 
-  // 6. Classify the user's social style
   let classification: SocialConstellationResult['classification'];
   let classificationDescription: string;
 
   if (enrichedFriends.length < 5) {
     classification = 'Lone Wolf';
-    classificationDescription = 'You walk the Abyss alone. A mysterious path, but a path nonetheless.';
+    classificationDescription =
+      'You walk the Abyss alone. A mysterious path, but a path nonetheless.';
   } else if (enrichedFriends.length > 100) {
     classification = 'Cult Leader';
     classificationDescription = `You have amassed an army of ${enrichedFriends.length} allies. The Abyss trembles at your name.`;
   } else if (activeCount > dormantCount * 2) {
     classification = 'Social Butterfly';
-    classificationDescription = 'Your friends are active, engaged, and loyal. A true community builder.';
+    classificationDescription =
+      'Your friends are active, engaged, and loyal. A true community builder.';
   } else {
     classification = 'The Connector';
-    classificationDescription = 'A balanced network of old bonds and new alliances. The Abyss respects your diplomacy.';
+    classificationDescription =
+      'A balanced network of old bonds and new alliances. The Abyss respects your diplomacy.';
   }
 
   return {

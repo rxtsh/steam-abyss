@@ -1,4 +1,3 @@
-// src/services/journey.ts
 import { OwnedGame } from '@/types/steam';
 import { getPlayerAchievements } from '@/lib/steam-api';
 
@@ -38,7 +37,6 @@ export async function analyzeJourney(
   games: OwnedGame[],
   recentGames: Array<{ appid: number; name: string; playtime_2weeks: number; playtime_forever: number }>
 ): Promise<JourneyResult> {
-  // 1. Fetch achievements for top 10 games (broader timeline than Phase 2)
   const targetGames = games
     .filter((game) => game.has_community_visible_stats === true)
     .sort((a, b) => b.playtime_forever - a.playtime_forever)
@@ -57,18 +55,13 @@ export async function analyzeJourney(
     };
   }
 
-  // 2. Fetch all achievements with timestamps in parallel
-  const achievementPromises = targetGames.map(async (game) => {
-    const achievements = await getPlayerAchievements(steamId, game.appid);
-    return {
+  const results = await Promise.all(
+    targetGames.map(async (game) => ({
       gameName: game.name || `Unknown (${game.appid})`,
-      achievements: achievements || [],
-    };
-  });
+      achievements: (await getPlayerAchievements(steamId, game.appid)) || [],
+    }))
+  );
 
-  const results = await Promise.all(achievementPromises);
-
-  // 3. Flatten all unlocked achievements with timestamps
   const allUnlocks: Array<{
     timestamp: number;
     gameName: string;
@@ -100,10 +93,8 @@ export async function analyzeJourney(
     };
   }
 
-  // 4. Sort chronologically
   allUnlocks.sort((a, b) => a.timestamp - b.timestamp);
 
-  // 5. Find Golden Era (month with most unlocks)
   const monthCounts = new Map<string, { count: number; month: number; year: number }>();
   allUnlocks.forEach((unlock) => {
     const date = new Date(unlock.timestamp * 1000);
@@ -112,11 +103,7 @@ export async function analyzeJourney(
     if (existing) {
       existing.count++;
     } else {
-      monthCounts.set(key, {
-        count: 1,
-        month: date.getMonth(),
-        year: date.getFullYear(),
-      });
+      monthCounts.set(key, { count: 1, month: date.getMonth(), year: date.getFullYear() });
     }
   });
 
@@ -129,12 +116,14 @@ export async function analyzeJourney(
         month: data.month,
         year: data.year,
         unlockCount: data.count,
-        label: new Date(data.year, data.month).toLocaleDateString('en-US', { month: 'long', year: 'numeric' }),
+        label: new Date(data.year, data.month).toLocaleDateString('en-US', {
+          month: 'long',
+          year: 'numeric',
+        }),
       };
     }
   });
 
-  // 6. Find First Steps (earliest unlock)
   const firstUnlock = allUnlocks[0];
   const firstSteps: JourneyResult['firstSteps'] = {
     date: new Date(firstUnlock.timestamp * 1000),
@@ -142,13 +131,12 @@ export async function analyzeJourney(
     achievementName: firstUnlock.achievementName,
   };
 
-  // 7. Find Dormancy Periods (gaps > 6 months)
   const dormancyPeriods: JourneyResult['dormancyPeriods'] = [];
   for (let i = 1; i < allUnlocks.length; i++) {
     const prev = allUnlocks[i - 1];
     const curr = allUnlocks[i];
     const daysBetween = (curr.timestamp - prev.timestamp) / 86400;
-    
+
     if (daysBetween > SIX_MONTHS_IN_DAYS) {
       dormancyPeriods.push({
         start: new Date(prev.timestamp * 1000),
@@ -158,21 +146,18 @@ export async function analyzeJourney(
     }
   }
 
-  // 8. Build Current Reality contrast
   const recentGamesAnalysis = recentGames.map((recent) => {
     const allTimeGame = games.find((g) => g.appid === recent.appid);
     const allTimeHours = allTimeGame ? allTimeGame.playtime_forever / 60 : 0;
     const recentHours = recent.playtime_2weeks / 60;
-    
-    let contrast = '';
+
+    let contrast = 'Dormant';
     if (allTimeHours > 100 && recentHours < 5) {
       contrast = 'Abandoned favorite';
     } else if (recentHours > 20 && allTimeHours < 50) {
       contrast = 'New obsession';
     } else if (recentHours > 0) {
       contrast = 'Still active';
-    } else {
-      contrast = 'Dormant';
     }
 
     return {
@@ -183,13 +168,11 @@ export async function analyzeJourney(
     };
   });
 
-  let overallContrast = '';
-  if (recentGames.length === 0) {
-    overallContrast = 'You are currently in a dormant phase. The Abyss awaits your return.';
-  } else if (recentGames.length === 1) {
-    overallContrast = `You are currently focused on a single game: ${recentGames[0].name}.`;
-  } else {
-    overallContrast = `You are actively playing ${recentGames.length} games in the last 14 days.`;
+  let overallContrast = 'Dormant phase. The Abyss awaits your return.';
+  if (recentGames.length === 1) {
+    overallContrast = `Focused on ${recentGames[0].name}.`;
+  } else if (recentGames.length > 1) {
+    overallContrast = `${recentGames.length} games active in the last 14 days.`;
   }
 
   return {
