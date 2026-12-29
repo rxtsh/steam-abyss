@@ -1,10 +1,11 @@
-// src/app/page.tsx
+// src/app/page.tsx (Top portion of DashboardContent)
 import { Suspense } from 'react';
 import { getPlayerSummary, getOwnedGames, getRecentlyPlayedGames } from '@/lib/steam-api';
 import { calculateVibeCheck } from '@/services/vibe-check';
 import { analyzeAchievements } from '@/services/achievements';
 import { analyzeSocialConstellation } from '@/services/social';
 import { analyzeJourney } from '@/services/journey';
+import { generateAIAnalysis } from '@/services/ai-analyzer'; // 👈 NEW
 import { AccountAge } from '@/components/ui/AccountAge';
 
 async function DashboardContent({ steamId }: { steamId: string }) {
@@ -12,46 +13,65 @@ async function DashboardContent({ steamId }: { steamId: string }) {
   const owned = await getOwnedGames(steamId);
   const recent = await getRecentlyPlayedGames(steamId);
 
-  
-
+  // 1. Get structured data
   const vibe = calculateVibeCheck(summary.timecreated ?? 0, owned.games);
   const achievements = await analyzeAchievements(steamId, owned.games);
   const social = await analyzeSocialConstellation(steamId, summary.timecreated ?? 0);
   const journey = await analyzeJourney(steamId, owned.games, recent.games);
 
+  // 2. 🧠 THE MAGIC: Send structured data to Groq for creative synthesis
+  const aiAnalysis = await generateAIAnalysis(vibe, achievements, social, journey);
 
   return (
     <div className="grid gap-6 max-w-2xl">
-      {/* Phase 1: Vibe Check */}
-      <section className="bg-slate-900 p-6 rounded-xl border border-purple-900/50 shadow-lg shadow-purple-900/10">
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="text-xl font-semibold text-purple-300">Phase 1: The Vibe Check</h2>
+      {/* Phase 1: The AI Vibe Check */}
+      <section className="bg-slate-900 p-6 rounded-xl border border-purple-900/50 shadow-lg shadow-purple-900/10 relative overflow-hidden">
+        {/* Decorative background glow */}
+        <div className="absolute top-0 right-0 w-32 h-32 bg-purple-500/10 rounded-full blur-3xl -mr-16 -mt-16 pointer-events-none"></div>
+        
+        <div className="flex items-center justify-between mb-4 relative z-10">
+          <h2 className="text-xl font-semibold text-purple-300">Phase 1: The Abyss Oracle</h2>
           <AccountAge timecreated={summary.timecreated} />
-          
         </div>
-        <h3 className="text-2xl font-bold text-white mb-2">{vibe.gamingClass}</h3>
-        <p className="text-slate-400 italic mb-4">"{vibe.vibeDescription}"</p>
-        <div className="grid grid-cols-2 gap-4 text-sm">
-          <div className="bg-slate-950 p-3 rounded-lg border border-slate-800">
+        
+        {/* AI Generated Class & Description */}
+        <h3 className="text-3xl font-bold text-transparent bg-clip-text bg-gradient-to-r from-purple-400 to-pink-400 mb-3 relative z-10">
+          {aiAnalysis.gamingClass}
+        </h3>
+        <p className="text-slate-300 italic mb-6 relative z-10">"{aiAnalysis.vibeDescription}"</p>
+        
+        {/* New AI Insights Grid */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 relative z-10">
+          <div className="bg-slate-950/50 p-4 rounded-lg border border-purple-900/30">
+            <p className="text-purple-400 text-xs font-mono mb-1 flex items-center gap-2">
+              👁️ HIDDEN TRAIT
+            </p>
+            <p className="text-sm text-slate-200">{aiAnalysis.hiddenTrait}</p>
+          </div>
+          <div className="bg-slate-950/50 p-4 rounded-lg border border-purple-900/30">
+            <p className="text-purple-400 text-xs font-mono mb-1 flex items-center gap-2">
+              🔮 ABYSSAL ADVICE
+            </p>
+            <p className="text-sm text-slate-200">{aiAnalysis.abyssalAdvice}</p>
+          </div>
+        </div>
+
+        {/* Raw Stats Footer */}
+        <div className="mt-6 pt-6 border-t border-slate-800 grid grid-cols-2 gap-4 text-sm relative z-10">
+          <div>
             <p className="text-slate-500 mb-1">Total Games</p>
             <p className="text-xl font-semibold text-white">{vibe.totalGames}</p>
           </div>
-          <div className="bg-slate-950 p-3 rounded-lg border border-slate-800">
-            <p className="text-slate-500 mb-1">Total Playtime</p>
-            <p className="text-xl font-semibold text-white">{vibe.totalPlaytimeHours.toFixed(1)} hrs</p>
-          </div>
-          <div className="bg-slate-950 p-3 rounded-lg border border-slate-800">
+          <div>
             <p className="text-slate-500 mb-1">Backlog Ratio</p>
             <p className={`text-xl font-semibold ${vibe.backlogRatio > 50 ? 'text-red-400' : 'text-green-400'}`}>
               {vibe.backlogRatio.toFixed(0)}%
             </p>
           </div>
-          <div className="bg-slate-950 p-3 rounded-lg border border-slate-800">
-            <p className="text-slate-500 mb-1">Top Game Dominance</p>
-            <p className="text-xl font-semibold text-white">{vibe.topGameDominance.toFixed(0)}%</p>
-          </div>
         </div>
       </section>
+
+      {/* ... Keep your existing Phase 2, 3, and 4 sections below this ... */}
 
       {/* Phase 2: Achievement Archaeologist */}
       <section className="bg-slate-900 p-6 rounded-xl border border-amber-900/50 shadow-lg shadow-amber-900/10">
